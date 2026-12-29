@@ -33,6 +33,10 @@
   const TEMP_MIN = 0;
   const TEMP_MAX = 110;
   const TEMP_STEP = 5; // Exact step shared by keyboard Q/E and pointer Cool/Heat
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Unified thermal action dispatcher: 1 key press === 1 pointer action
   function dispatchThermalAction(action) {
@@ -470,7 +474,11 @@
     // Update bridge bend curvature, deflected tip position, and interactive visual state
     for (const b of bridges) {
       const targetSag = (temp - b.flatTemp) * 0.95;
-      b.sag += (targetSag - b.sag) * Math.min(1, dt * 8);
+      if (prefersReducedMotion) {
+        b.sag = targetSag;
+      } else {
+        b.sag += (targetSag - b.sag) * Math.min(1, dt * 8);
+      }
       const midX = (b.x1 + b.x2) / 2;
       b.tipX = b.x2;
       b.tipY = b.y + b.sag * 0.65;
@@ -615,12 +623,15 @@
       const outOfOrder = Boolean(lvlConstraints.strictOrderedLatches && i !== nextExpectedIdx);
       const hovered = pointer.active && Math.hypot(pointer.x - l.x, pointer.y - l.y) < 32;
       l.state = (!outOfOrder && (inTemp || hovered)) ? 'selected' : 'idle';
+      if (l.invalidTimer > 0) l.invalidTimer -= dt;
       if (touching && outOfOrder) {
+        l.invalidTimer = 0.35;
         feedbackText = `Sequence locked! Trip Latch ${nextExpectedIdx + 1} (${latches[nextExpectedIdx].targetTemp}°C) first.`;
         feedbackTimer = 1.1;
       } else if (touching && inTemp) {
         l.tripped = true;
         l.state = 'completed';
+        l.invalidTimer = 0;
         score += 100;
         spawnParticles(l.x, l.y, '#5be49b', 18);
         if (i === 0 && !tutorialComplete) {
@@ -634,6 +645,7 @@
           feedbackTimer = 1.8;
         }
       } else if (touching && !inTemp) {
+        l.invalidTimer = 0.35;
         feedbackText = `Heat ${Math.round(temp)}°C — need ${l.targetTemp}°C (±${l.tolerance}°C)`;
         feedbackTimer = 0.6;
       }
@@ -800,8 +812,14 @@
       ctx.arc(b.x2, tipY, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Distinct selection halo when hovered/selected
-      if (b.state === 'selected') {
+      // Distinct success outline when aligned or selection halo when hovered
+      if (b.state === 'completed') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(91, 228, 155, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(b.x1 - 3, b.y + b.sag * 0.35 - 9, b.x2 - b.x1 + 6, 18);
+        ctx.restore();
+      } else if (b.state === 'selected') {
         ctx.save();
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
@@ -821,24 +839,39 @@
   function drawLatches() {
     for (const l of latches) {
       const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
+      const isInvalid = l.invalidTimer > 0;
+      const jitterX = isInvalid && !prefersReducedMotion ? Math.sin(time * 75) * 3 : 0;
       ctx.save();
-      ctx.translate(l.x, l.y);
+      ctx.translate(l.x + jitterX, l.y);
 
-      // Glow ring
-      if (!l.tripped && inTemp) {
+      // Success outline (completed) / invalid flash / ready pulse
+      if (l.tripped) {
+        ctx.strokeStyle = '#5be49b';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, l.radius + 6, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (isInvalid) {
+        ctx.strokeStyle = '#ff5d73';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, l.radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (inTemp) {
+        const pulseR = prefersReducedMotion ? 19 : 18 + Math.sin(l.pulse) * 4;
         ctx.strokeStyle = 'rgba(91, 228, 155, 0.75)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, 18 + Math.sin(l.pulse) * 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       // Latch body
-      ctx.fillStyle = l.tripped ? '#5be49b' : inTemp ? '#ffe066' : '#2c4c6b';
+      ctx.fillStyle = l.tripped ? '#5be49b' : isInvalid ? '#ff5d73' : inTemp ? '#ffe066' : '#2c4c6b';
       ctx.strokeStyle = '#eaf6ff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, l.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
