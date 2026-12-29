@@ -18,6 +18,10 @@
   const endMessage = document.getElementById('endMessage');
 
   const hudStage = document.getElementById('hudStage');
+  const hudLevelLabel = document.getElementById('hudLevelLabel');
+  const levelSelect = document.getElementById('levelSelect');
+  const levelButtons = Array.from(document.querySelectorAll('.lvl-pill'));
+  const latchHint = document.getElementById('latchHint');
   const hudTemp = document.getElementById('hudTemp');
   const hudLatches = document.getElementById('hudLatches');
   const hudScore = document.getElementById('hudScore');
@@ -153,7 +157,86 @@
         { id: 'l2-latch-3', x: 658, y: 432, radius: 11, targetTemp: 95, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
       ],
     },
+    {
+      id: 3,
+      label: 'LVL 3',
+      name: 'Blizzard',
+      tutorialEnabled: false,
+      constraints: { strictOrderedLatches: true, movingCornices: true, thermalSurge: true },
+      surgeConfig: { idleDuration: 2.3, warningDuration: 1.2, activeDuration: 2.0, heatDriftRate: 20 },
+      startTemp: 45,
+      spawn: { x: 34, y: 416 },
+      beacon: { id: 'beacon-exit', x: 878, y: 146, w: 32, h: 40, state: 'idle' },
+      staticPlatforms: [
+        { x: 0, y: 452, w: 132, h: 120 },
+        { x: 295, y: 452, w: 120, h: 120 },
+        { x: 585, y: 452, w: 125, h: 120 },
+        { x: 830, y: 452, w: 130, h: 120 },
+        { x: 175, y: 292, w: 108, h: 20 },
+        { x: 455, y: 238, w: 118, h: 20 },
+        { x: 760, y: 186, w: 180, h: 22 },
+      ],
+      bridges: [
+        { id: 'l3-bridge-1', x1: 132, x2: 295, y: 452, thickness: 12, flatTemp: 20, tolerance: 12, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'l3-bridge-2', x1: 415, x2: 585, y: 452, thickness: 12, flatTemp: 55, tolerance: 12, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'l3-bridge-3', x1: 283, x2: 455, y: 266, thickness: 12, flatTemp: 100, tolerance: 13, sag: 0, state: 'idle', initialState: 'idle' },
+      ],
+      cornices: [
+        { id: 'l3-cornice-1', x: 88, y: 360, w: 78, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 360, vy: 0, respawn: 0, initialY: 360, vx: 78, minX: 64, maxX: 168 },
+        { id: 'l3-cornice-2', x: 615, y: 320, w: 82, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 320, vy: 0, respawn: 0, initialY: 320, vx: -86, minX: 530, maxX: 720 },
+        { id: 'l3-cornice-3', x: 630, y: 186, w: 80, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 186, vy: 0, respawn: 0, initialY: 186, vx: 74, minX: 580, maxX: 678 },
+      ],
+      latches: [
+        { id: 'l3-latch-1', x: 229, y: 272, radius: 11, targetTemp: 20, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'l3-latch-2', x: 514, y: 218, radius: 11, targetTemp: 55, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'l3-latch-3', x: 648, y: 432, radius: 11, targetTemp: 100, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+      ],
+    },
   ];
+
+  // Persistent cleared-level badges
+  const CLEARED_KEY = 'glacier_bimetallic_cleared';
+  function loadClearedLevels() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CLEARED_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+  function markLevelCleared(levelId) {
+    try {
+      const cleared = new Set(loadClearedLevels());
+      cleared.add(levelId);
+      localStorage.setItem(CLEARED_KEY, JSON.stringify([...cleared]));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  function syncLevelSelectorUI() {
+    const cleared = new Set(loadClearedLevels());
+    if (levelSelect) {
+      levelSelect.value = String(currentLevelIdx);
+      Array.from(levelSelect.options).forEach((opt, i) => {
+        const lvl = LEVELS[i];
+        if (!lvl) return;
+        const names = ['Tutorial', 'Surge', 'Blizzard'];
+        const mark = cleared.has(lvl.id) ? ' ✓' : '';
+        opt.textContent = `${lvl.label} · ${names[i] || ''}${mark}`;
+      });
+    }
+    levelButtons.forEach((btn) => {
+      const idx = parseInt(btn.dataset.level, 10);
+      btn.classList.toggle('active', idx === currentLevelIdx);
+      btn.classList.toggle('cleared', LEVELS[idx] && cleared.has(LEVELS[idx].id));
+    });
+    if (hudLevelLabel) {
+      hudLevelLabel.textContent = LEVELS[currentLevelIdx].label;
+    }
+    if (latchHint) {
+      latchHint.textContent = LEVELS[currentLevelIdx].latches.map((l) => `${l.targetTemp}°C`).join(', ');
+    }
+  }
 
   let currentLevelIdx = 0;
   let staticPlatforms = LEVELS[0].staticPlatforms;
@@ -305,6 +388,7 @@
   function startGame(levelIdx = currentLevelIdx) {
     ensureAudio();
     resetGame(levelIdx);
+    syncLevelSelectorUI();
     state = 'playing';
     startOverlay.classList.remove('visible');
     endOverlay.classList.remove('visible');
@@ -316,6 +400,8 @@
     if (state !== 'playing') return;
     state = won ? 'won' : 'lost';
     const hasNext = won && currentLevelIdx < LEVELS.length - 1;
+    if (won) markLevelCleared(LEVELS[currentLevelIdx].id);
+    syncLevelSelectorUI();
     endEyebrow.textContent = won ? `LEVEL ${LEVELS[currentLevelIdx].id} COMPLETE` : 'SIGNAL LOST';
     endTitle.textContent = hasNext ? 'Tutorial Cleared!' : won ? 'Summit Reached!' : 'Claimed by the Glacier';
     endMessage.textContent = reason;
@@ -335,6 +421,29 @@
   if (nextLevelBtn) {
     nextLevelBtn.addEventListener('click', () => startGame(currentLevelIdx + 1));
   }
+  if (levelSelect) {
+    levelSelect.addEventListener('change', (e) => {
+      const idx = parseInt(e.target.value, 10);
+      if (Number.isFinite(idx) && idx >= 0 && idx < LEVELS.length) {
+        if (state === 'start') {
+          resetGame(idx);
+          syncLevelSelectorUI();
+        } else {
+          startGame(idx);
+        }
+      }
+    });
+  }
+  levelButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.level, 10);
+      if (Number.isFinite(idx) && idx >= 0 && idx < LEVELS.length) {
+        resetGame(idx);
+        syncLevelSelectorUI();
+      }
+    });
+  });
+  syncLevelSelectorUI();
   coolBtn.addEventListener('click', () => dispatchThermalAction('cool'));
   heatBtn.addEventListener('click', () => dispatchThermalAction('heat'));
 
@@ -441,6 +550,7 @@
       hudStage.textContent = tutorialComplete ? `${lvl.label} · LIVE` : `${lvl.label} · TUTORIAL`;
       hudStage.style.color = tutorialComplete ? '#ffe066' : '#67dcff';
     }
+    if (hudLevelLabel) hudLevelLabel.textContent = LEVELS[currentLevelIdx].label;
 
     const rounded = Math.round(temp);
     hudTemp.textContent = `${rounded}°C`;

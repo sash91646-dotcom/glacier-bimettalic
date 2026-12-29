@@ -267,3 +267,55 @@ kbd {
 .secondary-btn:hover {
   background: #224a73;
 }
+
+/* Level selector controls */
+.level-select {
+  background: #142c47;
+  color: var(--text);
+  border: 1px solid rgba(154, 212, 255, 0.35);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.level-select:hover {
+  background: #1c3d61;
+}
+
+.level-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.lvl-pill {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 212, 255, 0.28);
+  background: rgba(20, 44, 71, 0.85);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.lvl-pill:hover {
+  background: #1c3d61;
+  color: var(--text);
+}
+
+.lvl-pill.active {
+  background: rgba(77, 208, 255, 0.22);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 12px rgba(77, 208, 255, 0.28);
+}
+
+.lvl-pill.cleared {
+  border-color: rgba(91, 228, 155, 0.6);
+}
