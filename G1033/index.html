@@ -69,11 +69,15 @@
 
     <footer class="bottom-bar" aria-label="Instructions and controls">
       <p class="instructions">
-        <kbd>A/D</kbd> or <kbd>←/→</kbd> Move · <kbd>W/↑/Space</kbd> Jump ·
-        <kbd>Q/E</kbd> or click canvas heat gauge to bend strips ·
-        Trip latches at <strong>30°C</strong>, <strong>65°C</strong>, <strong>90°C</strong>
+        <kbd>A/D</kbd> Move · <kbd>W/↑/Space</kbd> Jump ·
+        <kbd>Q</kbd> Cool · <kbd>E</kbd> Heat ·
+        Latches: <strong>30°C</strong>, <strong>65°C</strong>, <strong>90°C</strong>
       </p>
-      <button id="quickRetryBtn" type="button" class="secondary-btn">Retry</button>
+      <div class="action-buttons">
+        <button id="coolBtn" type="button" class="secondary-btn" aria-label="Cool thermal strip">Cool -5°C [Q]</button>
+        <button id="heatBtn" type="button" class="secondary-btn" aria-label="Heat thermal strip">Heat +5°C [E]</button>
+        <button id="quickRetryBtn" type="button" class="secondary-btn">Retry</button>
+      </div>
     </footer>
   </div>
 

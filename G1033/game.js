@@ -9,6 +9,8 @@
   const startBtn = document.getElementById('startBtn');
   const retryBtn = document.getElementById('retryBtn');
   const quickRetryBtn = document.getElementById('quickRetryBtn');
+  const coolBtn = document.getElementById('coolBtn');
+  const heatBtn = document.getElementById('heatBtn');
   const endEyebrow = document.getElementById('endEyebrow');
   const endTitle = document.getElementById('endTitle');
   const endMessage = document.getElementById('endMessage');
@@ -26,18 +28,41 @@
   const ECHO_DELAY = 3.0; // seconds
   const TEMP_MIN = 0;
   const TEMP_MAX = 110;
-  const TEMP_RATE = 52; // deg/s
+  const TEMP_STEP = 5; // Exact step shared by keyboard Q/E and pointer Cool/Heat
+
+  // Unified thermal action dispatcher: 1 key press === 1 pointer action
+  function dispatchThermalAction(action) {
+    if (state !== 'playing') return;
+    if (action === 'cool') {
+      temp = Math.max(TEMP_MIN, temp - TEMP_STEP);
+    } else if (action === 'heat') {
+      temp = Math.min(TEMP_MAX, temp + TEMP_STEP);
+    }
+    updateHud();
+  }
 
   // Input state
   const keys = new Set();
+  function clearHeldInput() {
+    keys.clear();
+    pointer.down = false;
+  }
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       e.preventDefault();
+    }
+    if (!e.repeat) {
+      if (e.code === 'KeyQ') dispatchThermalAction('cool');
+      if (e.code === 'KeyE') dispatchThermalAction('heat');
     }
     keys.add(e.code);
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
+  });
+  window.addEventListener('blur', clearHeldInput);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearHeldInput();
   });
 
   // Ambient snowflakes
@@ -157,6 +182,8 @@
   startBtn.addEventListener('click', startGame);
   retryBtn.addEventListener('click', startGame);
   quickRetryBtn.addEventListener('click', startGame);
+  coolBtn.addEventListener('click', () => dispatchThermalAction('cool'));
+  heatBtn.addEventListener('click', () => dispatchThermalAction('heat'));
 
   // Logical pointer state mapped through canvas.getBoundingClientRect()
   const pointer = { active: false, down: false, x: 0, y: 0 };
@@ -319,11 +346,6 @@
     if (state !== 'playing') return;
 
     time += dt;
-
-    // Temperature adjustment (Q cools, E heats)
-    if (keys.has('KeyQ')) temp -= TEMP_RATE * dt;
-    if (keys.has('KeyE')) temp += TEMP_RATE * dt;
-    temp = Math.max(TEMP_MIN, Math.min(TEMP_MAX, temp));
 
     // Update bridge bend curvature and interactive visual state
     for (const b of bridges) {
