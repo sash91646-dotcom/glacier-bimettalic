@@ -57,6 +57,7 @@
     if (!e.repeat) {
       if (e.code === 'KeyQ') dispatchThermalAction('cool');
       if (e.code === 'KeyE') dispatchThermalAction('heat');
+      if (e.code === 'KeyR' && state !== 'start') startGame();
     }
     keys.add(e.code);
   });
