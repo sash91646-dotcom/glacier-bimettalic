@@ -1179,7 +1179,6 @@
     drawFeedbackToast();
     drawHeatGauge();
     drawSurgeOverlay();
-    drawPointerReticle();
   }
 
   // Single requestAnimationFrame loop
