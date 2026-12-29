@@ -121,6 +121,8 @@
   let time = 0;
   let hazardTime = 0; // Starts counting after tutorial latch is tripped
   let tutorialComplete = false;
+  let feedbackText = '';
+  let feedbackTimer = 0;
   let lastFrame = 0;
   let temp = 40;
   let bridges = createBridges();
@@ -145,6 +147,8 @@
     time = 0;
     hazardTime = 0;
     tutorialComplete = false;
+    feedbackText = '';
+    feedbackTimer = 0;
     temp = 40;
     bridges = createBridges();
     cornices = createCornices();
@@ -347,11 +351,13 @@
 
     time += dt;
 
-    // Update bridge bend curvature and interactive visual state
+    // Update bridge bend curvature, deflected tip position, and interactive visual state
     for (const b of bridges) {
       const targetSag = (temp - b.flatTemp) * 0.95;
       b.sag += (targetSag - b.sag) * Math.min(1, dt * 8);
       const midX = (b.x1 + b.x2) / 2;
+      b.tipX = b.x2;
+      b.tipY = b.y + b.sag * 0.65;
       const aligned = Math.abs(temp - b.flatTemp) <= b.tolerance;
       const hovered = pointer.active && Math.hypot(pointer.x - midX, pointer.y - b.y) < 70;
       if (aligned) b.state = 'completed';
@@ -466,8 +472,7 @@
       }
     }
 
-    // Circuit latches check (auto-trip or press F when inside threshold)
-    const pressedInteract = keys.has('KeyF') || keys.has('Enter');
+    // Circuit latches: trip ONLY on direct contact inside target heat interval
     for (let i = 0; i < latches.length; i++) {
       const l = latches[i];
       l.pulse += dt * 4;
@@ -475,11 +480,12 @@
         l.state = 'completed';
         continue;
       }
-      const dist = Math.hypot(player.x + player.w / 2 - l.x, player.y + player.h / 2 - l.y);
+      const contactBox = { x: l.x - l.radius, y: l.y - l.radius, w: l.radius * 2, h: l.radius * 2 };
+      const touching = overlap(player, contactBox);
       const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
       const hovered = pointer.active && Math.hypot(pointer.x - l.x, pointer.y - l.y) < 32;
       l.state = inTemp || hovered ? 'selected' : 'idle';
-      if (dist < 34 && (inTemp || (pressedInteract && inTemp))) {
+      if (touching && inTemp) {
         l.tripped = true;
         l.state = 'completed';
         spawnParticles(l.x, l.y, '#5be49b', 18);
@@ -487,9 +493,19 @@
           tutorialComplete = true;
           hazardTime = 0;
           pathHistory = [];
+          feedbackText = `Latch 1 tripped at ${Math.round(temp)}°C! Hazards active.`;
+          feedbackTimer = 2.6;
+        } else {
+          feedbackText = `Latch ${i + 1} tripped at ${Math.round(temp)}°C!`;
+          feedbackTimer = 1.8;
         }
+      } else if (touching && !inTemp) {
+        feedbackText = `Heat ${Math.round(temp)}°C — need ${l.targetTemp}°C (±${l.tolerance}°C)`;
+        feedbackTimer = 0.6;
       }
     }
+
+    if (feedbackTimer > 0) feedbackTimer -= dt;
 
     // Summit beacon win check
     const allTripped = latches.every((l) => l.tripped);
@@ -615,12 +631,14 @@
       const midX = (b.x1 + b.x2) / 2;
       const midY = b.y + b.sag;
 
+      const tipY = typeof b.tipY === 'number' ? b.tipY : b.y;
+
       // Top metal (brass / thermal amber)
       ctx.lineWidth = 6;
       ctx.strokeStyle = aligned ? '#5be49b' : temp > b.flatTemp ? '#ff9c42' : '#52b8ff';
       ctx.beginPath();
       ctx.moveTo(b.x1, b.y - 3);
-      ctx.quadraticCurveTo(midX, midY - 3, b.x2, b.y - 3);
+      ctx.quadraticCurveTo(midX, midY - 3, b.x2, tipY - 3);
       ctx.stroke();
 
       // Bottom metal (steel)
@@ -628,14 +646,14 @@
       ctx.strokeStyle = '#9cb6cc';
       ctx.beginPath();
       ctx.moveTo(b.x1, b.y + 3);
-      ctx.quadraticCurveTo(midX, midY + 3, b.x2, b.y + 3);
+      ctx.quadraticCurveTo(midX, midY + 3, b.x2, tipY + 3);
       ctx.stroke();
 
-      // Anchor rivets
+      // Anchor rivet (fixed left) and deflected tip indicator (right)
       ctx.fillStyle = b.state === 'selected' ? '#ffe066' : '#e6f4ff';
       ctx.beginPath();
       ctx.arc(b.x1, b.y, 4.5, 0, Math.PI * 2);
-      ctx.arc(b.x2, b.y, 4.5, 0, Math.PI * 2);
+      ctx.arc(b.x2, tipY, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Distinct selection halo when hovered/selected
@@ -833,6 +851,26 @@
     ctx.restore();
   }
 
+  function drawFeedbackToast() {
+    if (feedbackTimer <= 0 || !feedbackText || state !== 'playing') return;
+    ctx.save();
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    const padX = 12;
+    const boxW = ctx.measureText(feedbackText).width + padX * 2;
+    const bx = W / 2 - boxW / 2;
+    const by = 20;
+    ctx.fillStyle = 'rgba(7, 20, 38, 0.9)';
+    ctx.strokeStyle = '#5be49b';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(bx, by, boxW, 28);
+    ctx.strokeRect(bx, by, boxW, 28);
+    ctx.fillStyle = '#eaf6ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(feedbackText, W / 2, by + 14);
+    ctx.restore();
+  }
+
   function draw() {
     drawBackground();
     drawPlatforms();
@@ -844,6 +882,7 @@
     drawPlayer();
     drawParticles();
     drawTutorialHint();
+    drawFeedbackToast();
     drawHeatGauge();
     drawPointerReticle();
   }
