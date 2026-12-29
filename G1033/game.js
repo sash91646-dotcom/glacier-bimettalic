@@ -85,6 +85,7 @@
       id: 1,
       label: 'LVL 1',
       tutorialEnabled: true,
+      constraints: { strictOrderedLatches: false, movingCornices: false },
       startTemp: 40,
       spawn: { x: 42, y: 416 },
       beacon: { id: 'beacon-exit', x: 868, y: 175, w: 32, h: 40, state: 'idle' },
@@ -117,6 +118,7 @@
       id: 2,
       label: 'LVL 2',
       tutorialEnabled: false,
+      constraints: { strictOrderedLatches: true, movingCornices: true },
       startTemp: 50,
       spawn: { x: 36, y: 416 },
       beacon: { id: 'beacon-exit', x: 874, y: 158, w: 32, h: 40, state: 'idle' },
@@ -561,6 +563,9 @@
     }
 
     // Circuit latches: trip ONLY on direct contact inside target heat interval
+    // Level 2 enforces separate constraints.strictOrderedLatches (must trip 1 -> 2 -> 3 in order)
+    const lvlConstraints = LEVELS[currentLevelIdx].constraints || {};
+    const nextExpectedIdx = latches.findIndex((item) => !item.tripped);
     for (let i = 0; i < latches.length; i++) {
       const l = latches[i];
       l.pulse += dt * 4;
@@ -571,9 +576,13 @@
       const contactBox = { x: l.x - l.radius, y: l.y - l.radius, w: l.radius * 2, h: l.radius * 2 };
       const touching = overlap(player, contactBox);
       const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
+      const outOfOrder = Boolean(lvlConstraints.strictOrderedLatches && i !== nextExpectedIdx);
       const hovered = pointer.active && Math.hypot(pointer.x - l.x, pointer.y - l.y) < 32;
-      l.state = inTemp || hovered ? 'selected' : 'idle';
-      if (touching && inTemp) {
+      l.state = (!outOfOrder && (inTemp || hovered)) ? 'selected' : 'idle';
+      if (touching && outOfOrder) {
+        feedbackText = `Sequence locked! Trip Latch ${nextExpectedIdx + 1} (${latches[nextExpectedIdx].targetTemp}°C) first.`;
+        feedbackTimer = 1.1;
+      } else if (touching && inTemp) {
         l.tripped = true;
         l.state = 'completed';
         score += 100;
