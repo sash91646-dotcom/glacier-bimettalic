@@ -62,35 +62,35 @@
   ];
 
   // Bimetallic crevasse-bridge assemblies
-  // Each bends dynamically based on `temp` vs its `flatTemp`.
+  // Each object carries position, shape, state ('idle' | 'selected' | 'completed'), and reset values.
   function createBridges() {
     return [
-      { x1: 185, x2: 315, y: 452, flatTemp: 30, tolerance: 18, sag: 0 },
-      { x1: 460, x2: 600, y: 452, flatTemp: 65, tolerance: 18, sag: 0 },
-      { x1: 325, x2: 475, y: 295, flatTemp: 90, tolerance: 20, sag: 0 },
+      { id: 'bridge-1', x1: 185, x2: 315, y: 452, thickness: 12, flatTemp: 30, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
+      { id: 'bridge-2', x1: 460, x2: 600, y: 452, thickness: 12, flatTemp: 65, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
+      { id: 'bridge-3', x1: 325, x2: 475, y: 295, thickness: 12, flatTemp: 90, tolerance: 20, sag: 0, state: 'idle', initialState: 'idle' },
     ];
   }
 
-  // Shearing snow cornices
+  // Shearing snow cornices with explicit position, shape, state, and reset values
   function createCornices() {
     return [
-      { x: 105, y: 368, w: 86, h: 16, state: 'intact', timer: 0, fallY: 368, vy: 0, respawn: 0 },
-      { x: 625, y: 342, w: 98, h: 16, state: 'intact', timer: 0, fallY: 342, vy: 0, respawn: 0 },
-      { x: 620, y: 215, w: 92, h: 16, state: 'intact', timer: 0, fallY: 215, vy: 0, respawn: 0 },
+      { id: 'cornice-1', x: 105, y: 368, w: 86, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 368, vy: 0, respawn: 0, initialY: 368 },
+      { id: 'cornice-2', x: 625, y: 342, w: 98, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 342, vy: 0, respawn: 0, initialY: 342 },
+      { id: 'cornice-3', x: 620, y: 215, w: 92, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 215, vy: 0, respawn: 0, initialY: 215 },
     ];
   }
 
   // Circuit latches requiring exact heat threshold (±tolerance)
   function createLatches() {
     return [
-      { x: 265, y: 295, targetTemp: 30, tolerance: 7, tripped: false, pulse: 0 },
-      { x: 540, y: 248, targetTemp: 65, tolerance: 7, tripped: false, pulse: 0 },
-      { x: 678, y: 432, targetTemp: 90, tolerance: 7, tripped: false, pulse: 0 },
+      { id: 'latch-1', x: 265, y: 295, radius: 11, targetTemp: 30, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+      { id: 'latch-2', x: 540, y: 248, radius: 11, targetTemp: 65, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+      { id: 'latch-3', x: 678, y: 432, radius: 11, targetTemp: 90, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
     ];
   }
 
   // Exit beacon on upper right ice shelf
-  const beacon = { x: 868, y: 175, w: 32, h: 40 };
+  const beacon = { id: 'beacon-exit', x: 868, y: 175, w: 32, h: 40, state: 'idle' };
 
   let state = 'start'; // 'start' | 'playing' | 'won' | 'lost'
   let time = 0;
@@ -124,6 +124,7 @@
     bridges = createBridges();
     cornices = createCornices();
     latches = createLatches();
+    beacon.state = 'idle';
     particles = [];
     pathHistory = [];
     echo = { active: false, x: -100, y: -100, w: 22, h: 32 };
@@ -324,10 +325,16 @@
     if (keys.has('KeyE')) temp += TEMP_RATE * dt;
     temp = Math.max(TEMP_MIN, Math.min(TEMP_MAX, temp));
 
-    // Update bridge bend curvature
+    // Update bridge bend curvature and interactive visual state
     for (const b of bridges) {
       const targetSag = (temp - b.flatTemp) * 0.95;
       b.sag += (targetSag - b.sag) * Math.min(1, dt * 8);
+      const midX = (b.x1 + b.x2) / 2;
+      const aligned = Math.abs(temp - b.flatTemp) <= b.tolerance;
+      const hovered = pointer.active && Math.hypot(pointer.x - midX, pointer.y - b.y) < 70;
+      if (aligned) b.state = 'completed';
+      else if (hovered) b.state = 'selected';
+      else b.state = 'idle';
     }
 
     // Horizontal input
@@ -382,24 +389,30 @@
     // Update shearing snow cornices
     for (const c of cornices) {
       if (c.state === 'cracking') {
+        c.uiState = 'selected';
         c.timer -= dt;
         if (c.timer <= 0) {
           c.state = 'falling';
+          c.uiState = 'completed';
           c.fallY = c.y;
           c.vy = 40;
           c.respawn = 4.2;
           spawnParticles(c.x + c.w / 2, c.y + c.h / 2, '#eaf6ff', 10);
         }
       } else if (c.state === 'falling') {
+        c.uiState = 'completed';
         c.vy += 900 * dt;
         c.fallY += c.vy * dt;
         c.respawn -= dt;
         if (c.respawn <= 0) {
           c.state = 'intact';
+          c.uiState = 'idle';
           c.timer = 0;
-          c.fallY = c.y;
+          c.fallY = c.initialY;
           c.vy = 0;
         }
+      } else {
+        c.uiState = 'idle';
       }
     }
 
@@ -436,11 +449,17 @@
     for (let i = 0; i < latches.length; i++) {
       const l = latches[i];
       l.pulse += dt * 4;
-      if (l.tripped) continue;
+      if (l.tripped) {
+        l.state = 'completed';
+        continue;
+      }
       const dist = Math.hypot(player.x + player.w / 2 - l.x, player.y + player.h / 2 - l.y);
       const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
+      const hovered = pointer.active && Math.hypot(pointer.x - l.x, pointer.y - l.y) < 32;
+      l.state = inTemp || hovered ? 'selected' : 'idle';
       if (dist < 34 && (inTemp || (pressedInteract && inTemp))) {
         l.tripped = true;
+        l.state = 'completed';
         spawnParticles(l.x, l.y, '#5be49b', 18);
         if (i === 0 && !tutorialComplete) {
           tutorialComplete = true;
@@ -452,7 +471,9 @@
 
     // Summit beacon win check
     const allTripped = latches.every((l) => l.tripped);
+    beacon.state = allTripped ? 'selected' : 'idle';
     if (allTripped && overlap(player, beacon)) {
+      beacon.state = 'completed';
       spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
       endGame(true, `All 3 circuit latches tripped in ${time.toFixed(1)}s. Extraction complete.`);
       return;
@@ -589,17 +610,27 @@
       ctx.stroke();
 
       // Anchor rivets
-      ctx.fillStyle = '#e6f4ff';
+      ctx.fillStyle = b.state === 'selected' ? '#ffe066' : '#e6f4ff';
       ctx.beginPath();
       ctx.arc(b.x1, b.y, 4.5, 0, Math.PI * 2);
       ctx.arc(b.x2, b.y, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
+      // Distinct selection halo when hovered/selected
+      if (b.state === 'selected') {
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(b.x1 - 4, b.y - 14, b.x2 - b.x1 + 8, 28);
+        ctx.restore();
+      }
+
       // Target temp label
       ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = aligned ? '#5be49b' : '#b7d7ee';
-      ctx.fillText(`${b.flatTemp}°C`, midX, b.y + 26);
+      ctx.fillStyle = b.state === 'completed' ? '#5be49b' : b.state === 'selected' ? '#ffe066' : '#b7d7ee';
+      ctx.fillText(b.state === 'completed' ? `${b.flatTemp}°C READY` : `${b.flatTemp}°C`, midX, b.y + 26);
     }
   }
 
