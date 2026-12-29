@@ -8,6 +8,7 @@
   const endOverlay = document.getElementById('endOverlay');
   const startBtn = document.getElementById('startBtn');
   const retryBtn = document.getElementById('retryBtn');
+  const quickRetryBtn = document.getElementById('quickRetryBtn');
   const endEyebrow = document.getElementById('endEyebrow');
   const endTitle = document.getElementById('endTitle');
   const endMessage = document.getElementById('endMessage');
@@ -15,6 +16,7 @@
   const hudTemp = document.getElementById('hudTemp');
   const hudLatches = document.getElementById('hudLatches');
   const hudEcho = document.getElementById('hudEcho');
+  const hudPointer = document.getElementById('hudPointer');
 
   const W = canvas.width;
   const H = canvas.height;
@@ -149,6 +151,78 @@
 
   startBtn.addEventListener('click', startGame);
   retryBtn.addEventListener('click', startGame);
+  quickRetryBtn.addEventListener('click', startGame);
+
+  // Logical pointer state mapped through canvas.getBoundingClientRect()
+  const pointer = { active: false, down: false, x: 0, y: 0 };
+  const heatGauge = { x: 24, y: 18, w: 210, h: 16 };
+
+  function mapPointerToCanvas(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? W / rect.width : 1;
+    const scaleY = rect.height > 0 ? H / rect.height : 1;
+    return {
+      x: Math.max(0, Math.min(W, (e.clientX - rect.left) * scaleX)),
+      y: Math.max(0, Math.min(H, (e.clientY - rect.top) * scaleY)),
+    };
+  }
+
+  function applyHeatFromGauge(px) {
+    const t = Math.max(0, Math.min(1, (px - heatGauge.x) / heatGauge.w));
+    temp = TEMP_MIN + t * (TEMP_MAX - TEMP_MIN);
+  }
+
+  function isInHeatGauge(px, py) {
+    return (
+      px >= heatGauge.x - 10 &&
+      px <= heatGauge.x + heatGauge.w + 10 &&
+      py >= heatGauge.y - 12 &&
+      py <= heatGauge.y + heatGauge.h + 14
+    );
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = mapPointerToCanvas(e);
+    pointer.active = true;
+    pointer.x = p.x;
+    pointer.y = p.y;
+    if (hudPointer) {
+      hudPointer.textContent = `${Math.round(p.x)},${Math.round(p.y)}`;
+    }
+    if (pointer.down && state === 'playing') {
+      applyHeatFromGauge(p.x);
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = mapPointerToCanvas(e);
+    pointer.active = true;
+    pointer.down = true;
+    pointer.x = p.x;
+    pointer.y = p.y;
+    if (state === 'playing' && isInHeatGauge(p.x, p.y)) {
+      applyHeatFromGauge(p.x);
+    } else if (state === 'playing') {
+      // Clicking near a bridge snaps heat toward that bridge's flatTemp
+      for (const b of bridges) {
+        const midX = (b.x1 + b.x2) / 2;
+        if (Math.hypot(p.x - midX, p.y - b.y) < 70) {
+          temp = b.flatTemp;
+          spawnParticles(midX, b.y, '#67dcff', 10);
+          break;
+        }
+      }
+    }
+  });
+
+  window.addEventListener('pointerup', () => {
+    pointer.down = false;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    pointer.active = false;
+    if (hudPointer) hudPointer.textContent = '---,---';
+  });
 
   function spawnParticles(x, y, color, count) {
     for (let i = 0; i < count; i++) {
@@ -606,6 +680,57 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawHeatGauge() {
+    const { x, y, w, h } = heatGauge;
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 20, 38, 0.72)';
+    ctx.strokeStyle = 'rgba(154, 212, 255, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(x - 6, y - 6, w + 12, h + 24);
+    ctx.strokeRect(x - 6, y - 6, w + 12, h + 24);
+
+    // Thermal gradient bar
+    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    grad.addColorStop(0, '#4dd0ff');
+    grad.addColorStop(0.55, '#5be49b');
+    grad.addColorStop(1, '#ff9c42');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+
+    // Latch threshold ticks
+    for (const target of [30, 65, 90]) {
+      const tx = x + ((target - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * w;
+      ctx.fillStyle = '#071426';
+      ctx.fillRect(tx - 1, y, 2, h);
+    }
+
+    // Current temp marker
+    const mx = x + ((temp - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * w;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(mx - 2, y - 3, 4, h + 6);
+
+    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#cfe8fb';
+    ctx.fillText('THERMAL DIAL (CLICK/DRAG)', x, y + h + 13);
+    ctx.restore();
+  }
+
+  function drawPointerReticle() {
+    if (!pointer.active || state !== 'playing') return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(103, 220, 255, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(pointer.x, pointer.y, 7, 0, Math.PI * 2);
+    ctx.moveTo(pointer.x - 11, pointer.y);
+    ctx.lineTo(pointer.x + 11, pointer.y);
+    ctx.moveTo(pointer.x, pointer.y - 11);
+    ctx.lineTo(pointer.x, pointer.y + 11);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function draw() {
     drawBackground();
     drawPlatforms();
@@ -616,6 +741,8 @@
     drawEcho();
     drawPlayer();
     drawParticles();
+    drawHeatGauge();
+    drawPointerReticle();
   }
 
   // Single requestAnimationFrame loop

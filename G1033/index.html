@@ -26,43 +26,54 @@
           <span class="label">ECHO</span>
           <span id="hudEcho" class="value">3.0s</span>
         </div>
+        <div class="metric">
+          <span class="label">PTR</span>
+          <span id="hudPointer" class="value">---,---</span>
+        </div>
       </div>
     </header>
 
     <main class="stage-wrap">
-      <canvas id="gameCanvas" width="960" height="540" aria-label="Glacier Bimetallic game canvas"></canvas>
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" width="960" height="540" aria-label="Glacier Bimetallic game canvas"></canvas>
 
-      <div id="startOverlay" class="overlay visible">
-        <div class="overlay-card">
-          <p class="eyebrow">PHASE 1 · ALPINE CIRCUIT</p>
-          <h2>Glacier Bimetallic</h2>
-          <p class="desc">
-            Bend thermal bimetallic strips across glacial crevasses.
-            Trip all <strong>3 circuit latches</strong> at their exact heat thresholds
-            before your <strong>3-second shadow echo</strong> catches you.
-          </p>
-          <div class="controls-grid">
-            <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
-            <div><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</div>
-            <div><kbd>Q</kbd> Cool · <kbd>E</kbd> Heat Strip</div>
-            <div><kbd>F</kbd> Trip Latch (or auto)</div>
+        <div id="startOverlay" class="overlay visible">
+          <div class="overlay-card">
+            <p class="eyebrow">PHASE 2 · ALPINE PLAYFIELD</p>
+            <h2>Glacier Bimetallic</h2>
+            <p class="desc">
+              Bend thermal bimetallic strips across crevasse bridges.
+              Trip all <strong>3 circuit latches</strong> at exact heat thresholds
+              before your <strong>3-second shadow echo</strong> catches you.
+            </p>
+            <div class="controls-grid">
+              <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
+              <div><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</div>
+              <div><kbd>Q</kbd> Cool · <kbd>E</kbd> Heat Strip</div>
+              <div><strong>Click/Drag</strong> Set heat on dial</div>
+            </div>
+            <button id="startBtn" type="button" class="primary-btn">Start Expedition</button>
           </div>
-          <button id="startBtn" type="button" class="primary-btn">Start Expedition</button>
         </div>
-      </div>
 
-      <div id="endOverlay" class="overlay">
-        <div class="overlay-card">
-          <p id="endEyebrow" class="eyebrow">EXPEDITION COMPLETE</p>
-          <h2 id="endTitle">Summit Reached</h2>
-          <p id="endMessage" class="desc"></p>
-          <button id="retryBtn" type="button" class="primary-btn">Play Again</button>
+        <div id="endOverlay" class="overlay">
+          <div class="overlay-card">
+            <p id="endEyebrow" class="eyebrow">EXPEDITION COMPLETE</p>
+            <h2 id="endTitle">Summit Reached</h2>
+            <p id="endMessage" class="desc"></p>
+            <button id="retryBtn" type="button" class="primary-btn">Play Again</button>
+          </div>
         </div>
       </div>
     </main>
 
-    <footer class="footer-hint">
-      <span>Watch out for shearing snow cornices — they crack and drop after you step on them.</span>
+    <footer class="bottom-bar" aria-label="Instructions and controls">
+      <p class="instructions">
+        <kbd>A/D</kbd> or <kbd>←/→</kbd> Move · <kbd>W/↑/Space</kbd> Jump ·
+        <kbd>Q/E</kbd> or click canvas heat gauge to bend strips ·
+        Trip latches at <strong>30°C</strong>, <strong>65°C</strong>, <strong>90°C</strong>
+      </p>
+      <button id="quickRetryBtn" type="button" class="secondary-btn">Retry</button>
     </footer>
   </div>
 
