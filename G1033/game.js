@@ -8,6 +8,7 @@
   const endOverlay = document.getElementById('endOverlay');
   const startBtn = document.getElementById('startBtn');
   const retryBtn = document.getElementById('retryBtn');
+  const nextLevelBtn = document.getElementById('nextLevelBtn');
   const quickRetryBtn = document.getElementById('quickRetryBtn');
   const coolBtn = document.getElementById('coolBtn');
   const heatBtn = document.getElementById('heatBtn');
@@ -78,48 +79,89 @@
     drift: -14 + Math.random() * 28,
   }));
 
-  // Level geometry: static ice ledges
-  const staticPlatforms = [
-    { x: 0, y: 452, w: 185, h: 120 },
-    { x: 315, y: 452, w: 145, h: 120 },
-    { x: 600, y: 452, w: 155, h: 120 },
-    { x: 820, y: 452, w: 140, h: 120 },
-    // Mid-level alpine shelves
-    { x: 205, y: 315, w: 120, h: 20 },
-    { x: 475, y: 268, w: 130, h: 20 },
-    { x: 750, y: 215, w: 180, h: 22 },
+  // Level configurations: Level 1 preserves exact original setup; Level 2 is the high-pressure finale.
+  const LEVELS = [
+    {
+      id: 1,
+      label: 'LVL 1',
+      tutorialEnabled: true,
+      startTemp: 40,
+      spawn: { x: 42, y: 416 },
+      beacon: { id: 'beacon-exit', x: 868, y: 175, w: 32, h: 40, state: 'idle' },
+      staticPlatforms: [
+        { x: 0, y: 452, w: 185, h: 120 },
+        { x: 315, y: 452, w: 145, h: 120 },
+        { x: 600, y: 452, w: 155, h: 120 },
+        { x: 820, y: 452, w: 140, h: 120 },
+        { x: 205, y: 315, w: 120, h: 20 },
+        { x: 475, y: 268, w: 130, h: 20 },
+        { x: 750, y: 215, w: 180, h: 22 },
+      ],
+      bridges: [
+        { id: 'bridge-1', x1: 185, x2: 315, y: 452, thickness: 12, flatTemp: 30, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'bridge-2', x1: 460, x2: 600, y: 452, thickness: 12, flatTemp: 65, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'bridge-3', x1: 325, x2: 475, y: 295, thickness: 12, flatTemp: 90, tolerance: 20, sag: 0, state: 'idle', initialState: 'idle' },
+      ],
+      cornices: [
+        { id: 'cornice-1', x: 105, y: 368, w: 86, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 368, vy: 0, respawn: 0, initialY: 368, vx: 0, minX: 105, maxX: 105 },
+        { id: 'cornice-2', x: 625, y: 342, w: 98, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 342, vy: 0, respawn: 0, initialY: 342, vx: 0, minX: 625, maxX: 625 },
+        { id: 'cornice-3', x: 620, y: 215, w: 92, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 215, vy: 0, respawn: 0, initialY: 215, vx: 0, minX: 620, maxX: 620 },
+      ],
+      latches: [
+        { id: 'latch-1', x: 265, y: 295, radius: 11, targetTemp: 30, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'latch-2', x: 540, y: 248, radius: 11, targetTemp: 65, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'latch-3', x: 678, y: 432, radius: 11, targetTemp: 90, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+      ],
+    },
+    {
+      id: 2,
+      label: 'LVL 2',
+      tutorialEnabled: false,
+      startTemp: 50,
+      spawn: { x: 36, y: 416 },
+      beacon: { id: 'beacon-exit', x: 874, y: 158, w: 32, h: 40, state: 'idle' },
+      staticPlatforms: [
+        { x: 0, y: 452, w: 145, h: 120 },
+        { x: 300, y: 452, w: 130, h: 120 },
+        { x: 590, y: 452, w: 135, h: 120 },
+        { x: 830, y: 452, w: 130, h: 120 },
+        { x: 180, y: 298, w: 115, h: 20 },
+        { x: 455, y: 250, w: 125, h: 20 },
+        { x: 755, y: 198, w: 185, h: 22 },
+      ],
+      bridges: [
+        { id: 'l2-bridge-1', x1: 145, x2: 300, y: 452, thickness: 12, flatTemp: 25, tolerance: 14, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'l2-bridge-2', x1: 430, x2: 590, y: 452, thickness: 12, flatTemp: 60, tolerance: 14, sag: 0, state: 'idle', initialState: 'idle' },
+        { id: 'l2-bridge-3', x1: 295, x2: 455, y: 274, thickness: 12, flatTemp: 95, tolerance: 15, sag: 0, state: 'idle', initialState: 'idle' },
+      ],
+      cornices: [
+        { id: 'l2-cornice-1', x: 92, y: 365, w: 84, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 365, vy: 0, respawn: 0, initialY: 365, vx: 58, minX: 70, maxX: 165 },
+        { id: 'l2-cornice-2', x: 615, y: 330, w: 90, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 330, vy: 0, respawn: 0, initialY: 330, vx: -68, minX: 545, maxX: 710 },
+        { id: 'l2-cornice-3', x: 625, y: 198, w: 88, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 198, vy: 0, respawn: 0, initialY: 198, vx: 62, minX: 585, maxX: 668 },
+      ],
+      latches: [
+        { id: 'l2-latch-1', x: 238, y: 278, radius: 11, targetTemp: 25, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'l2-latch-2', x: 518, y: 230, radius: 11, targetTemp: 60, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+        { id: 'l2-latch-3', x: 658, y: 432, radius: 11, targetTemp: 95, tolerance: 5, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
+      ],
+    },
   ];
 
-  // Bimetallic crevasse-bridge assemblies
-  // Each object carries position, shape, state ('idle' | 'selected' | 'completed'), and reset values.
+  let currentLevelIdx = 0;
+  let staticPlatforms = LEVELS[0].staticPlatforms;
+  let beacon = { ...LEVELS[0].beacon };
+
   function createBridges() {
-    return [
-      { id: 'bridge-1', x1: 185, x2: 315, y: 452, thickness: 12, flatTemp: 30, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
-      { id: 'bridge-2', x1: 460, x2: 600, y: 452, thickness: 12, flatTemp: 65, tolerance: 18, sag: 0, state: 'idle', initialState: 'idle' },
-      { id: 'bridge-3', x1: 325, x2: 475, y: 295, thickness: 12, flatTemp: 90, tolerance: 20, sag: 0, state: 'idle', initialState: 'idle' },
-    ];
+    return LEVELS[currentLevelIdx].bridges.map((b) => ({ ...b }));
   }
 
-  // Shearing snow cornices with explicit position, shape, state, and reset values
   function createCornices() {
-    return [
-      { id: 'cornice-1', x: 105, y: 368, w: 86, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 368, vy: 0, respawn: 0, initialY: 368 },
-      { id: 'cornice-2', x: 625, y: 342, w: 98, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 342, vy: 0, respawn: 0, initialY: 342 },
-      { id: 'cornice-3', x: 620, y: 215, w: 92, h: 16, state: 'intact', uiState: 'idle', timer: 0, fallY: 215, vy: 0, respawn: 0, initialY: 215 },
-    ];
+    return LEVELS[currentLevelIdx].cornices.map((c) => ({ ...c }));
   }
 
-  // Circuit latches requiring exact heat threshold (±tolerance)
   function createLatches() {
-    return [
-      { id: 'latch-1', x: 265, y: 295, radius: 11, targetTemp: 30, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
-      { id: 'latch-2', x: 540, y: 248, radius: 11, targetTemp: 65, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
-      { id: 'latch-3', x: 678, y: 432, radius: 11, targetTemp: 90, tolerance: 7, tripped: false, state: 'idle', pulse: 0, initialState: 'idle' },
-    ];
+    return LEVELS[currentLevelIdx].latches.map((l) => ({ ...l }));
   }
-
-  // Exit beacon on upper right ice shelf
-  const beacon = { id: 'beacon-exit', x: 868, y: 175, w: 32, h: 40, state: 'idle' };
 
   let state = 'start'; // 'start' | 'playing' | 'won' | 'lost'
   let time = 0;
@@ -148,14 +190,19 @@
     facing: 1,
   };
 
-  function resetGame() {
+  function resetGame(levelIdx = currentLevelIdx) {
+    currentLevelIdx = levelIdx;
+    const cfg = LEVELS[currentLevelIdx];
+    staticPlatforms = cfg.staticPlatforms;
+    beacon = { ...cfg.beacon };
+
     time = 0;
     hazardTime = 0;
-    tutorialComplete = false;
+    tutorialComplete = !cfg.tutorialEnabled;
     score = 0;
     feedbackText = '';
     feedbackTimer = 0;
-    temp = 40;
+    temp = cfg.startTemp;
     bridges = createBridges();
     cornices = createCornices();
     latches = createLatches();
@@ -163,9 +210,10 @@
     particles = [];
     pathHistory = [];
     echo = { active: false, x: -100, y: -100, w: 22, h: 32 };
+    clearHeldInput();
 
-    player.x = 42;
-    player.y = 416;
+    player.x = cfg.spawn.x;
+    player.y = cfg.spawn.y;
     player.vx = 0;
     player.vy = 0;
     player.onGround = false;
@@ -174,24 +222,30 @@
     updateHud();
   }
 
-  function startGame() {
-    resetGame();
+  function startGame(levelIdx = currentLevelIdx) {
+    resetGame(levelIdx);
     state = 'playing';
     startOverlay.classList.remove('visible');
     endOverlay.classList.remove('visible');
+    if (nextLevelBtn) nextLevelBtn.style.display = 'none';
   }
 
   function endGame(won, reason) {
     state = won ? 'won' : 'lost';
-    endEyebrow.textContent = won ? 'EXPEDITION COMPLETE' : 'SIGNAL LOST';
-    endTitle.textContent = won ? 'Summit Reached!' : 'Claimed by the Glacier';
+    const hasNext = won && currentLevelIdx < LEVELS.length - 1;
+    endEyebrow.textContent = won ? `LEVEL ${LEVELS[currentLevelIdx].id} COMPLETE` : 'SIGNAL LOST';
+    endTitle.textContent = hasNext ? 'Tutorial Cleared!' : won ? 'Summit Reached!' : 'Claimed by the Glacier';
     endMessage.textContent = reason;
+    if (nextLevelBtn) nextLevelBtn.style.display = hasNext ? 'inline-flex' : 'none';
     endOverlay.classList.add('visible');
   }
 
-  startBtn.addEventListener('click', startGame);
-  retryBtn.addEventListener('click', startGame);
-  quickRetryBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => startGame(0));
+  retryBtn.addEventListener('click', () => startGame(currentLevelIdx));
+  quickRetryBtn.addEventListener('click', () => startGame(currentLevelIdx));
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener('click', () => startGame(currentLevelIdx + 1));
+  }
   coolBtn.addEventListener('click', () => dispatchThermalAction('cool'));
   heatBtn.addEventListener('click', () => dispatchThermalAction('heat'));
 
@@ -294,7 +348,8 @@
     }
 
     if (hudStage) {
-      hudStage.textContent = tutorialComplete ? 'LIVE' : 'TUTORIAL';
+      const lvl = LEVELS[currentLevelIdx];
+      hudStage.textContent = tutorialComplete ? `${lvl.label} · LIVE` : `${lvl.label} · TUTORIAL`;
       hudStage.style.color = tutorialComplete ? '#ffe066' : '#67dcff';
     }
 
@@ -437,8 +492,18 @@
       }
     }
 
-    // Update shearing snow cornices
+    // Update shearing snow cornices (including horizontal patrol in Level 2)
     for (const c of cornices) {
+      if (c.vx && (c.state === 'intact' || c.state === 'cracking')) {
+        c.x += c.vx * dt;
+        if (c.x <= c.minX) {
+          c.x = c.minX;
+          c.vx = Math.abs(c.vx);
+        } else if (c.x >= c.maxX) {
+          c.x = c.maxX;
+          c.vx = -Math.abs(c.vx);
+        }
+      }
       if (c.state === 'cracking') {
         c.uiState = 'selected';
         c.timer -= dt;
