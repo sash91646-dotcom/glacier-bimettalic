@@ -119,6 +119,7 @@
       label: 'LVL 2',
       tutorialEnabled: false,
       constraints: { strictOrderedLatches: true, movingCornices: true, thermalSurge: true },
+      surgeConfig: { idleDuration: 3.2, warningDuration: 1.6, activeDuration: 1.8, heatDriftRate: 14 },
       startTemp: 50,
       spawn: { x: 36, y: 416 },
       beacon: { id: 'beacon-exit', x: 874, y: 158, w: 32, h: 40, state: 'idle' },
@@ -174,10 +175,13 @@
   let feedbackTimer = 0;
   let lastFrame = 0;
 
-  // High-pressure thermal surge cycle (Level 2 only)
-  // Opening state: recovery/idle (3.0s) -> warning (1.5s) -> active surge (2.0s) -> recovery (3.0s)
-  const SURGE_DURATIONS = { idle: 3.0, warning: 1.5, active: 2.0 };
-  let surge = { phase: 'idle', timer: SURGE_DURATIONS.idle, cycleCount: 0 };
+  // High-pressure thermal surge cycle (Level 2 only; limits stored in LEVELS[i].surgeConfig)
+  const DEFAULT_SURGE = { idleDuration: 3.2, warningDuration: 1.6, activeDuration: 1.8, heatDriftRate: 14 };
+  let surge = { phase: 'idle', timer: DEFAULT_SURGE.idleDuration, cycleCount: 0 };
+
+  function getSurgeConfig() {
+    return LEVELS[currentLevelIdx].surgeConfig || DEFAULT_SURGE;
+  }
   let temp = 40;
   let bridges = createBridges();
   let cornices = createCornices();
@@ -209,7 +213,8 @@
     score = 0;
     feedbackText = '';
     feedbackTimer = 0;
-    surge = { phase: 'idle', timer: SURGE_DURATIONS.idle, cycleCount: 0 };
+    const sc = getSurgeConfig();
+    surge = { phase: 'idle', timer: sc.idleDuration, cycleCount: 0 };
     temp = cfg.startTemp;
     bridges = createBridges();
     cornices = createCornices();
@@ -440,21 +445,22 @@
     // Level 2 high-pressure thermal surge cycle (warning -> active -> recovery)
     const activeConstraints = LEVELS[currentLevelIdx].constraints || {};
     if (activeConstraints.thermalSurge) {
+      const sc = getSurgeConfig();
       surge.timer -= dt;
       if (surge.phase === 'active') {
-        temp = Math.min(TEMP_MAX, temp + 18 * dt);
+        temp = Math.min(TEMP_MAX, temp + sc.heatDriftRate * dt);
       }
       if (surge.timer <= 0) {
         if (surge.phase === 'idle') {
           surge.phase = 'warning';
-          surge.timer = SURGE_DURATIONS.warning;
+          surge.timer = sc.warningDuration;
         } else if (surge.phase === 'warning') {
           surge.phase = 'active';
-          surge.timer = SURGE_DURATIONS.active;
+          surge.timer = sc.activeDuration;
           surge.cycleCount += 1;
         } else {
           surge.phase = 'idle';
-          surge.timer = SURGE_DURATIONS.idle;
+          surge.timer = sc.idleDuration;
         }
       }
     }
@@ -1018,11 +1024,12 @@
       ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
     }
 
+    const sc = getSurgeConfig();
     const label =
       surge.phase === 'warning'
         ? `SURGE WARNING · ${surge.timer.toFixed(1)}s`
         : surge.phase === 'active'
-          ? `SURGE ACTIVE (+18°C/s) · ${surge.timer.toFixed(1)}s`
+          ? `SURGE ACTIVE (+${sc.heatDriftRate}°C/s) · ${surge.timer.toFixed(1)}s`
           : `RECOVERY · ${surge.timer.toFixed(1)}s`;
     const color =
       surge.phase === 'warning' ? '#ffe066' : surge.phase === 'active' ? '#ff5d73' : '#5be49b';
