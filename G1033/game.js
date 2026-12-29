@@ -12,6 +12,7 @@
   const quickRetryBtn = document.getElementById('quickRetryBtn');
   const coolBtn = document.getElementById('coolBtn');
   const heatBtn = document.getElementById('heatBtn');
+  const muteBtn = document.getElementById('muteBtn');
   const endEyebrow = document.getElementById('endEyebrow');
   const endTitle = document.getElementById('endTitle');
   const endMessage = document.getElementById('endMessage');
@@ -179,6 +180,68 @@
   let feedbackTimer = 0;
   let lastFrame = 0;
 
+  // Lightweight Web Audio cues (unlocked only after user input)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (muted) return null;
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctor();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playCue(type) {
+    if (muted) return;
+    const ctxAudio = ensureAudio();
+    if (!ctxAudio) return;
+    const now = ctxAudio.currentTime;
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    osc.connect(gain);
+    gain.connect(ctxAudio.destination);
+
+    if (type === 'valid') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.11);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } else if (type === 'warning') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.linearRampToValueAtTime(175, now + 0.16);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } else if (type === 'complete') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523, now);
+      osc.frequency.setValueAtTime(659, now + 0.1);
+      osc.frequency.setValueAtTime(784, now + 0.2);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.start(now);
+      osc.stop(now + 0.34);
+    }
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener('click', () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? 'Sound: MUTED' : 'Sound: ON';
+      muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    });
+  }
+
   // High-pressure thermal surge cycle (Level 2 only; limits stored in LEVELS[i].surgeConfig)
   const DEFAULT_SURGE = { idleDuration: 3.2, warningDuration: 1.6, activeDuration: 1.8, heatDriftRate: 14 };
   let surge = { phase: 'idle', timer: DEFAULT_SURGE.idleDuration, cycleCount: 0 };
@@ -240,6 +303,7 @@
   }
 
   function startGame(levelIdx = currentLevelIdx) {
+    ensureAudio();
     resetGame(levelIdx);
     state = 'playing';
     startOverlay.classList.remove('visible');
@@ -460,6 +524,7 @@
         if (surge.phase === 'idle') {
           surge.phase = 'warning';
           surge.timer = sc.warningDuration;
+          playCue('warning');
         } else if (surge.phase === 'warning') {
           surge.phase = 'active';
           surge.timer = sc.activeDuration;
@@ -625,6 +690,7 @@
       l.state = (!outOfOrder && (inTemp || hovered)) ? 'selected' : 'idle';
       if (l.invalidTimer > 0) l.invalidTimer -= dt;
       if (touching && outOfOrder) {
+        if (l.invalidTimer <= 0) playCue('warning');
         l.invalidTimer = 0.35;
         feedbackText = `Sequence locked! Trip Latch ${nextExpectedIdx + 1} (${latches[nextExpectedIdx].targetTemp}°C) first.`;
         feedbackTimer = 1.1;
@@ -633,6 +699,7 @@
         l.state = 'completed';
         l.invalidTimer = 0;
         score += 100;
+        playCue('valid');
         spawnParticles(l.x, l.y, '#5be49b', 18);
         if (i === 0 && !tutorialComplete) {
           tutorialComplete = true;
@@ -663,6 +730,7 @@
         if (hudScore) hudScore.textContent = `${score}`;
         if (hudTime) hudTime.textContent = `${time.toFixed(1)}s`;
         spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
+        playCue('complete');
         endGame(true, `Level ${LEVELS[currentLevelIdx].id} cleared! All 3 circuit latches tripped in ${time.toFixed(1)}s. Score: ${score}.`);
         updateHud();
         return;
