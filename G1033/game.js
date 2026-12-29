@@ -15,8 +15,11 @@
   const endTitle = document.getElementById('endTitle');
   const endMessage = document.getElementById('endMessage');
 
+  const hudStage = document.getElementById('hudStage');
   const hudTemp = document.getElementById('hudTemp');
   const hudLatches = document.getElementById('hudLatches');
+  const hudScore = document.getElementById('hudScore');
+  const hudTime = document.getElementById('hudTime');
   const hudEcho = document.getElementById('hudEcho');
   const hudPointer = document.getElementById('hudPointer');
 
@@ -121,6 +124,7 @@
   let time = 0;
   let hazardTime = 0; // Starts counting after tutorial latch is tripped
   let tutorialComplete = false;
+  let score = 0;
   let feedbackText = '';
   let feedbackTimer = 0;
   let lastFrame = 0;
@@ -147,6 +151,7 @@
     time = 0;
     hazardTime = 0;
     tutorialComplete = false;
+    score = 0;
     feedbackText = '';
     feedbackTimer = 0;
     temp = 40;
@@ -278,6 +283,20 @@
   }
 
   function updateHud() {
+    // Freeze readout once run completes (won or lost)
+    if (state === 'won' || state === 'lost') {
+      if (hudStage) {
+        hudStage.textContent = state === 'won' ? 'COMPLETE' : 'FAILED';
+        hudStage.style.color = state === 'won' ? '#5be49b' : '#ff5d73';
+      }
+      return;
+    }
+
+    if (hudStage) {
+      hudStage.textContent = tutorialComplete ? 'LIVE' : 'TUTORIAL';
+      hudStage.style.color = tutorialComplete ? '#ffe066' : '#67dcff';
+    }
+
     const rounded = Math.round(temp);
     hudTemp.textContent = `${rounded}°C`;
     hudTemp.style.color = temp > 72 ? '#ff9c42' : temp < 35 ? '#67dcff' : '#eaf6ff';
@@ -285,6 +304,9 @@
     const done = latches.filter((l) => l.tripped).length;
     hudLatches.textContent = `${done} / ${latches.length}`;
     hudLatches.style.color = done === latches.length ? '#5be49b' : '#eaf6ff';
+
+    if (hudScore) hudScore.textContent = `${score}`;
+    if (hudTime) hudTime.textContent = `${time.toFixed(1)}s`;
 
     const remaining = Math.max(0, ECHO_DELAY - hazardTime);
     if (!tutorialComplete) {
@@ -488,6 +510,7 @@
       if (touching && inTemp) {
         l.tripped = true;
         l.state = 'completed';
+        score += 100;
         spawnParticles(l.x, l.y, '#5be49b', 18);
         if (i === 0 && !tutorialComplete) {
           tutorialComplete = true;
@@ -512,8 +535,12 @@
     beacon.state = allTripped ? 'selected' : 'idle';
     if (allTripped && overlap(player, beacon)) {
       beacon.state = 'completed';
+      score += 200;
+      if (hudScore) hudScore.textContent = `${score}`;
+      if (hudTime) hudTime.textContent = `${time.toFixed(1)}s`;
       spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
-      endGame(true, `All 3 circuit latches tripped in ${time.toFixed(1)}s. Extraction complete.`);
+      endGame(true, `All 3 circuit latches tripped in ${time.toFixed(1)}s. Score: ${score}.`);
+      updateHud();
       return;
     }
 
