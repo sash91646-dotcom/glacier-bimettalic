@@ -94,6 +94,8 @@
 
   let state = 'start'; // 'start' | 'playing' | 'won' | 'lost'
   let time = 0;
+  let hazardTime = 0; // Starts counting after tutorial latch is tripped
+  let tutorialComplete = false;
   let lastFrame = 0;
   let temp = 40;
   let bridges = createBridges();
@@ -116,6 +118,8 @@
 
   function resetGame() {
     time = 0;
+    hazardTime = 0;
+    tutorialComplete = false;
     temp = 40;
     bridges = createBridges();
     cornices = createCornices();
@@ -250,13 +254,16 @@
     hudLatches.textContent = `${done} / ${latches.length}`;
     hudLatches.style.color = done === latches.length ? '#5be49b' : '#eaf6ff';
 
-    const remaining = Math.max(0, ECHO_DELAY - time);
-    if (echo.active) {
+    const remaining = Math.max(0, ECHO_DELAY - hazardTime);
+    if (!tutorialComplete) {
+      hudEcho.textContent = 'STANDBY';
+      hudEcho.style.color = '#8fb3cf';
+    } else if (echo.active) {
       hudEcho.textContent = 'ACTIVE';
       hudEcho.style.color = '#ff5d73';
     } else {
       hudEcho.textContent = `${remaining.toFixed(1)}s`;
-      hudEcho.style.color = '#8fb3cf';
+      hudEcho.style.color = '#ffe066';
     }
   }
 
@@ -361,7 +368,7 @@
           player.y = r.y - player.h;
           player.vy = 0;
           player.onGround = true;
-          if (r.isCornice && r.cornice.state === 'intact') {
+          if (tutorialComplete && r.isCornice && r.cornice.state === 'intact') {
             r.cornice.state = 'cracking';
             r.cornice.timer = 0.72;
           }
@@ -402,28 +409,32 @@
       return;
     }
 
-    // Record player path for 3-second trailing echo hazard
-    pathHistory.push({ t: time, x: player.x, y: player.y });
-    const echoTime = time - ECHO_DELAY;
-    if (echoTime >= 0) {
-      echo.active = true;
-      while (pathHistory.length > 1 && pathHistory[1].t <= echoTime) {
-        pathHistory.shift();
-      }
-      echo.x = pathHistory[0].x;
-      echo.y = pathHistory[0].y;
+    // Record player path for 3-second trailing echo hazard (only after tutorial latch)
+    if (tutorialComplete) {
+      hazardTime += dt;
+      pathHistory.push({ t: hazardTime, x: player.x, y: player.y });
+      const echoTime = hazardTime - ECHO_DELAY;
+      if (echoTime >= 0) {
+        echo.active = true;
+        while (pathHistory.length > 1 && pathHistory[1].t <= echoTime) {
+          pathHistory.shift();
+        }
+        echo.x = pathHistory[0].x;
+        echo.y = pathHistory[0].y;
 
-      // Shadow echo collision
-      if (overlap(player, echo)) {
-        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, '#ff5d73', 18);
-        endGame(false, 'Your 3-second shadow echo retraced your steps and caught you.');
-        return;
+        // Shadow echo collision
+        if (overlap(player, echo)) {
+          spawnParticles(player.x + player.w / 2, player.y + player.h / 2, '#ff5d73', 18);
+          endGame(false, 'Your 3-second shadow echo retraced your steps and caught you.');
+          return;
+        }
       }
     }
 
     // Circuit latches check (auto-trip or press F when inside threshold)
     const pressedInteract = keys.has('KeyF') || keys.has('Enter');
-    for (const l of latches) {
+    for (let i = 0; i < latches.length; i++) {
+      const l = latches[i];
       l.pulse += dt * 4;
       if (l.tripped) continue;
       const dist = Math.hypot(player.x + player.w / 2 - l.x, player.y + player.h / 2 - l.y);
@@ -431,6 +442,11 @@
       if (dist < 34 && (inTemp || (pressedInteract && inTemp))) {
         l.tripped = true;
         spawnParticles(l.x, l.y, '#5be49b', 18);
+        if (i === 0 && !tutorialComplete) {
+          tutorialComplete = true;
+          hazardTime = 0;
+          pathHistory = [];
+        }
       }
     }
 
@@ -493,8 +509,15 @@
     ctx.closePath();
     ctx.fill();
 
-    // Falling snow
-    ctx.fillStyle = 'rgba(230, 247, 255, 0.65)';
+    // Subtle atmospheric mist to separate background from foreground playfield
+    const mist = ctx.createLinearGradient(0, 260, 0, H);
+    mist.addColorStop(0, 'rgba(12, 34, 58, 0)');
+    mist.addColorStop(1, 'rgba(12, 34, 58, 0.42)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 260, W, H - 260);
+
+    // Falling snow (subtle low-contrast background layer)
+    ctx.fillStyle = 'rgba(200, 228, 245, 0.35)';
     for (const s of snowflakes) {
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
@@ -731,6 +754,32 @@
     ctx.restore();
   }
 
+  function drawTutorialHint() {
+    if (tutorialComplete || state !== 'playing') return;
+    const hintX = 265;
+    const hintY = 236;
+    ctx.save();
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    const text = 'Hold Q/E or click gauge → 30°C to trip latch';
+    const padX = 10;
+    const boxW = ctx.measureText(text).width + padX * 2;
+    const boxH = 26;
+    const bx = hintX - boxW / 2;
+    const by = hintY - boxH / 2;
+
+    ctx.fillStyle = 'rgba(7, 20, 38, 0.88)';
+    ctx.strokeStyle = '#67dcff';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    ctx.fillStyle = '#eaf6ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, hintX, hintY + 0.5);
+    ctx.restore();
+  }
+
   function draw() {
     drawBackground();
     drawPlatforms();
@@ -741,6 +790,7 @@
     drawEcho();
     drawPlayer();
     drawParticles();
+    drawTutorialHint();
     drawHeatGauge();
     drawPointerReticle();
   }
