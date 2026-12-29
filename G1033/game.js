@@ -244,6 +244,8 @@
   }
 
   function endGame(won, reason) {
+    // Guard: ensure only one result can ever appear per run
+    if (state !== 'playing') return;
     state = won ? 'won' : 'lost';
     const hasNext = won && currentLevelIdx < LEVELS.length - 1;
     endEyebrow.textContent = won ? `LEVEL ${LEVELS[currentLevelIdx].id} COMPLETE` : 'SIGNAL LOST';
@@ -639,18 +641,24 @@
 
     if (feedbackTimer > 0) feedbackTimer -= dt;
 
-    // Summit beacon win check
-    const allTripped = latches.every((l) => l.tripped);
+    // Final victory check: require every mandatory condition
+    const allTripped = latches.every((l) => l.tripped && l.state === 'completed');
     beacon.state = allTripped ? 'selected' : 'idle';
-    if (allTripped && overlap(player, beacon)) {
-      beacon.state = 'completed';
-      score += 200;
-      if (hudScore) hudScore.textContent = `${score}`;
-      if (hudTime) hudTime.textContent = `${time.toFixed(1)}s`;
-      spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
-      endGame(true, `All 3 circuit latches tripped in ${time.toFixed(1)}s. Score: ${score}.`);
-      updateHud();
-      return;
+    if (overlap(player, beacon)) {
+      if (allTripped) {
+        beacon.state = 'completed';
+        score += 200;
+        if (hudScore) hudScore.textContent = `${score}`;
+        if (hudTime) hudTime.textContent = `${time.toFixed(1)}s`;
+        spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
+        endGame(true, `Level ${LEVELS[currentLevelIdx].id} cleared! All 3 circuit latches tripped in ${time.toFixed(1)}s. Score: ${score}.`);
+        updateHud();
+        return;
+      } else {
+        const remaining = latches.filter((l) => !l.tripped).length;
+        feedbackText = `Beacon locked — ${remaining} latch${remaining > 1 ? 'es' : ''} remaining!`;
+        feedbackTimer = 0.8;
+      }
     }
 
     updateHud();
