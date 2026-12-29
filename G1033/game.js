@@ -85,7 +85,7 @@
       id: 1,
       label: 'LVL 1',
       tutorialEnabled: true,
-      constraints: { strictOrderedLatches: false, movingCornices: false },
+      constraints: { strictOrderedLatches: false, movingCornices: false, thermalSurge: false },
       startTemp: 40,
       spawn: { x: 42, y: 416 },
       beacon: { id: 'beacon-exit', x: 868, y: 175, w: 32, h: 40, state: 'idle' },
@@ -118,7 +118,7 @@
       id: 2,
       label: 'LVL 2',
       tutorialEnabled: false,
-      constraints: { strictOrderedLatches: true, movingCornices: true },
+      constraints: { strictOrderedLatches: true, movingCornices: true, thermalSurge: true },
       startTemp: 50,
       spawn: { x: 36, y: 416 },
       beacon: { id: 'beacon-exit', x: 874, y: 158, w: 32, h: 40, state: 'idle' },
@@ -173,6 +173,11 @@
   let feedbackText = '';
   let feedbackTimer = 0;
   let lastFrame = 0;
+
+  // High-pressure thermal surge cycle (Level 2 only)
+  // Opening state: recovery/idle (3.0s) -> warning (1.5s) -> active surge (2.0s) -> recovery (3.0s)
+  const SURGE_DURATIONS = { idle: 3.0, warning: 1.5, active: 2.0 };
+  let surge = { phase: 'idle', timer: SURGE_DURATIONS.idle, cycleCount: 0 };
   let temp = 40;
   let bridges = createBridges();
   let cornices = createCornices();
@@ -204,6 +209,7 @@
     score = 0;
     feedbackText = '';
     feedbackTimer = 0;
+    surge = { phase: 'idle', timer: SURGE_DURATIONS.idle, cycleCount: 0 };
     temp = cfg.startTemp;
     bridges = createBridges();
     cornices = createCornices();
@@ -430,6 +436,28 @@
     if (state !== 'playing') return;
 
     time += dt;
+
+    // Level 2 high-pressure thermal surge cycle (warning -> active -> recovery)
+    const activeConstraints = LEVELS[currentLevelIdx].constraints || {};
+    if (activeConstraints.thermalSurge) {
+      surge.timer -= dt;
+      if (surge.phase === 'active') {
+        temp = Math.min(TEMP_MAX, temp + 18 * dt);
+      }
+      if (surge.timer <= 0) {
+        if (surge.phase === 'idle') {
+          surge.phase = 'warning';
+          surge.timer = SURGE_DURATIONS.warning;
+        } else if (surge.phase === 'warning') {
+          surge.phase = 'active';
+          surge.timer = SURGE_DURATIONS.active;
+          surge.cycleCount += 1;
+        } else {
+          surge.phase = 'idle';
+          surge.timer = SURGE_DURATIONS.idle;
+        }
+      }
+    }
 
     // Update bridge bend curvature, deflected tip position, and interactive visual state
     for (const b of bridges) {
@@ -973,6 +1001,48 @@
     ctx.restore();
   }
 
+  function drawSurgeOverlay() {
+    const activeConstraints = LEVELS[currentLevelIdx].constraints || {};
+    if (!activeConstraints.thermalSurge || state !== 'playing') return;
+
+    ctx.save();
+    if (surge.phase === 'warning') {
+      ctx.strokeStyle = 'rgba(255, 196, 66, 0.75)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, W - 4, H - 4);
+    } else if (surge.phase === 'active') {
+      ctx.fillStyle = 'rgba(255, 93, 115, 0.08)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(255, 93, 115, 0.85)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
+    }
+
+    const label =
+      surge.phase === 'warning'
+        ? `SURGE WARNING · ${surge.timer.toFixed(1)}s`
+        : surge.phase === 'active'
+          ? `SURGE ACTIVE (+18°C/s) · ${surge.timer.toFixed(1)}s`
+          : `RECOVERY · ${surge.timer.toFixed(1)}s`;
+    const color =
+      surge.phase === 'warning' ? '#ffe066' : surge.phase === 'active' ? '#ff5d73' : '#5be49b';
+
+    ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+    const boxW = ctx.measureText(label).width + 20;
+    const bx = W - boxW - 18;
+    const by = 18;
+    ctx.fillStyle = 'rgba(7, 20, 38, 0.88)';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(bx, by, boxW, 24);
+    ctx.strokeRect(bx, by, boxW, 24);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + boxW / 2, by + 12.5);
+    ctx.restore();
+  }
+
   function draw() {
     drawBackground();
     drawPlatforms();
@@ -986,6 +1056,7 @@
     drawTutorialHint();
     drawFeedbackToast();
     drawHeatGauge();
+    drawSurgeOverlay();
     drawPointerReticle();
   }
 
