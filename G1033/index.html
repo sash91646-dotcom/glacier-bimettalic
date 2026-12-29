@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Glacier Bimetallic — G1033</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hud-bar" aria-label="Game status">
+      <div class="brand">
+        <span class="badge">G1033</span>
+        <h1>Glacier Bimetallic</h1>
+      </div>
+      <div class="hud-metrics">
+        <div class="metric">
+          <span class="label">HEAT</span>
+          <span id="hudTemp" class="value">40°C</span>
+        </div>
+        <div class="metric">
+          <span class="label">LATCHES</span>
+          <span id="hudLatches" class="value">0 / 3</span>
+        </div>
+        <div class="metric">
+          <span class="label">ECHO</span>
+          <span id="hudEcho" class="value">3.0s</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Glacier Bimetallic game canvas"></canvas>
+
+      <div id="startOverlay" class="overlay visible">
+        <div class="overlay-card">
+          <p class="eyebrow">PHASE 1 · ALPINE CIRCUIT</p>
+          <h2>Glacier Bimetallic</h2>
+          <p class="desc">
+            Bend thermal bimetallic strips across glacial crevasses.
+            Trip all <strong>3 circuit latches</strong> at their exact heat thresholds
+            before your <strong>3-second shadow echo</strong> catches you.
+          </p>
+          <div class="controls-grid">
+            <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
+            <div><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</div>
+            <div><kbd>Q</kbd> Cool · <kbd>E</kbd> Heat Strip</div>
+            <div><kbd>F</kbd> Trip Latch (or auto)</div>
+          </div>
+          <button id="startBtn" type="button" class="primary-btn">Start Expedition</button>
+        </div>
+      </div>
+
+      <div id="endOverlay" class="overlay">
+        <div class="overlay-card">
+          <p id="endEyebrow" class="eyebrow">EXPEDITION COMPLETE</p>
+          <h2 id="endTitle">Summit Reached</h2>
+          <p id="endMessage" class="desc"></p>
+          <button id="retryBtn" type="button" class="primary-btn">Play Again</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer-hint">
+      <span>Watch out for shearing snow cornices — they crack and drop after you step on them.</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

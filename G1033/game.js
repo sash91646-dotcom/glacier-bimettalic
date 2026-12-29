@@ -1,0 +1,634 @@
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const startOverlay = document.getElementById('startOverlay');
+  const endOverlay = document.getElementById('endOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const retryBtn = document.getElementById('retryBtn');
+  const endEyebrow = document.getElementById('endEyebrow');
+  const endTitle = document.getElementById('endTitle');
+  const endMessage = document.getElementById('endMessage');
+
+  const hudTemp = document.getElementById('hudTemp');
+  const hudLatches = document.getElementById('hudLatches');
+  const hudEcho = document.getElementById('hudEcho');
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const GRAVITY = 1380;
+  const MOVE_SPEED = 245;
+  const JUMP_VEL = -500;
+  const ECHO_DELAY = 3.0; // seconds
+  const TEMP_MIN = 0;
+  const TEMP_MAX = 110;
+  const TEMP_RATE = 52; // deg/s
+
+  // Input state
+  const keys = new Set();
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys.add(e.code);
+  });
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+  });
+
+  // Ambient snowflakes
+  const snowflakes = Array.from({ length: 65 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1 + Math.random() * 2.2,
+    speed: 22 + Math.random() * 48,
+    drift: -14 + Math.random() * 28,
+  }));
+
+  // Level geometry: static ice ledges
+  const staticPlatforms = [
+    { x: 0, y: 452, w: 185, h: 120 },
+    { x: 315, y: 452, w: 145, h: 120 },
+    { x: 600, y: 452, w: 155, h: 120 },
+    { x: 820, y: 452, w: 140, h: 120 },
+    // Mid-level alpine shelves
+    { x: 205, y: 315, w: 120, h: 20 },
+    { x: 475, y: 268, w: 130, h: 20 },
+    { x: 750, y: 215, w: 180, h: 22 },
+  ];
+
+  // Bimetallic crevasse-bridge assemblies
+  // Each bends dynamically based on `temp` vs its `flatTemp`.
+  function createBridges() {
+    return [
+      { x1: 185, x2: 315, y: 452, flatTemp: 30, tolerance: 18, sag: 0 },
+      { x1: 460, x2: 600, y: 452, flatTemp: 65, tolerance: 18, sag: 0 },
+      { x1: 325, x2: 475, y: 295, flatTemp: 90, tolerance: 20, sag: 0 },
+    ];
+  }
+
+  // Shearing snow cornices
+  function createCornices() {
+    return [
+      { x: 105, y: 368, w: 86, h: 16, state: 'intact', timer: 0, fallY: 368, vy: 0, respawn: 0 },
+      { x: 625, y: 342, w: 98, h: 16, state: 'intact', timer: 0, fallY: 342, vy: 0, respawn: 0 },
+      { x: 620, y: 215, w: 92, h: 16, state: 'intact', timer: 0, fallY: 215, vy: 0, respawn: 0 },
+    ];
+  }
+
+  // Circuit latches requiring exact heat threshold (±tolerance)
+  function createLatches() {
+    return [
+      { x: 265, y: 295, targetTemp: 30, tolerance: 7, tripped: false, pulse: 0 },
+      { x: 540, y: 248, targetTemp: 65, tolerance: 7, tripped: false, pulse: 0 },
+      { x: 678, y: 432, targetTemp: 90, tolerance: 7, tripped: false, pulse: 0 },
+    ];
+  }
+
+  // Exit beacon on upper right ice shelf
+  const beacon = { x: 868, y: 175, w: 32, h: 40 };
+
+  let state = 'start'; // 'start' | 'playing' | 'won' | 'lost'
+  let time = 0;
+  let lastFrame = 0;
+  let temp = 40;
+  let bridges = createBridges();
+  let cornices = createCornices();
+  let latches = createLatches();
+  let particles = [];
+  let pathHistory = [];
+  let echo = { active: false, x: 0, y: 0, w: 22, h: 32 };
+
+  const player = {
+    x: 42,
+    y: 416,
+    w: 22,
+    h: 32,
+    vx: 0,
+    vy: 0,
+    onGround: false,
+    facing: 1,
+  };
+
+  function resetGame() {
+    time = 0;
+    temp = 40;
+    bridges = createBridges();
+    cornices = createCornices();
+    latches = createLatches();
+    particles = [];
+    pathHistory = [];
+    echo = { active: false, x: -100, y: -100, w: 22, h: 32 };
+
+    player.x = 42;
+    player.y = 416;
+    player.vx = 0;
+    player.vy = 0;
+    player.onGround = false;
+    player.facing = 1;
+
+    updateHud();
+  }
+
+  function startGame() {
+    resetGame();
+    state = 'playing';
+    startOverlay.classList.remove('visible');
+    endOverlay.classList.remove('visible');
+  }
+
+  function endGame(won, reason) {
+    state = won ? 'won' : 'lost';
+    endEyebrow.textContent = won ? 'EXPEDITION COMPLETE' : 'SIGNAL LOST';
+    endTitle.textContent = won ? 'Summit Reached!' : 'Claimed by the Glacier';
+    endMessage.textContent = reason;
+    endOverlay.classList.add('visible');
+  }
+
+  startBtn.addEventListener('click', startGame);
+  retryBtn.addEventListener('click', startGame);
+
+  function spawnParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 140;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        color,
+        r: 2 + Math.random() * 2.5,
+      });
+    }
+  }
+
+  function updateHud() {
+    const rounded = Math.round(temp);
+    hudTemp.textContent = `${rounded}°C`;
+    hudTemp.style.color = temp > 72 ? '#ff9c42' : temp < 35 ? '#67dcff' : '#eaf6ff';
+
+    const done = latches.filter((l) => l.tripped).length;
+    hudLatches.textContent = `${done} / ${latches.length}`;
+    hudLatches.style.color = done === latches.length ? '#5be49b' : '#eaf6ff';
+
+    const remaining = Math.max(0, ECHO_DELAY - time);
+    if (echo.active) {
+      hudEcho.textContent = 'ACTIVE';
+      hudEcho.style.color = '#ff5d73';
+    } else {
+      hudEcho.textContent = `${remaining.toFixed(1)}s`;
+      hudEcho.style.color = '#8fb3cf';
+    }
+  }
+
+  function getActiveSolidRects() {
+    const rects = staticPlatforms.slice();
+
+    for (const c of cornices) {
+      if (c.state === 'intact' || c.state === 'cracking') {
+        rects.push({ x: c.x, y: c.y, w: c.w, h: c.h, isCornice: true, cornice: c });
+      }
+    }
+
+    // Bimetallic bridges provide solid footing when bent close to flat
+    for (const b of bridges) {
+      const diff = Math.abs(temp - b.flatTemp);
+      if (diff <= b.tolerance) {
+        const yOff = b.sag * 0.35;
+        rects.push({ x: b.x1, y: b.y + yOff - 6, w: b.x2 - b.x1, h: 12, isBridge: true });
+      }
+    }
+
+    return rects;
+  }
+
+  function overlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function update(dt) {
+    // Update ambient snow regardless of state
+    for (const s of snowflakes) {
+      s.x += s.drift * dt;
+      s.y += s.speed * dt;
+      if (s.y > H + 6) {
+        s.y = -6;
+        s.x = Math.random() * W;
+      }
+      if (s.x < -10) s.x = W + 10;
+      if (s.x > W + 10) s.x = -10;
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 260 * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    if (state !== 'playing') return;
+
+    time += dt;
+
+    // Temperature adjustment (Q cools, E heats)
+    if (keys.has('KeyQ')) temp -= TEMP_RATE * dt;
+    if (keys.has('KeyE')) temp += TEMP_RATE * dt;
+    temp = Math.max(TEMP_MIN, Math.min(TEMP_MAX, temp));
+
+    // Update bridge bend curvature
+    for (const b of bridges) {
+      const targetSag = (temp - b.flatTemp) * 0.95;
+      b.sag += (targetSag - b.sag) * Math.min(1, dt * 8);
+    }
+
+    // Horizontal input
+    let move = 0;
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) move -= 1;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) move += 1;
+    player.vx = move * MOVE_SPEED;
+    if (move !== 0) player.facing = move;
+
+    // Jump
+    if ((keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW')) && player.onGround) {
+      player.vy = JUMP_VEL;
+      player.onGround = false;
+      spawnParticles(player.x + player.w / 2, player.y + player.h, '#d6f1ff', 6);
+    }
+
+    // Gravity
+    player.vy = Math.min(820, player.vy + GRAVITY * dt);
+
+    const solids = getActiveSolidRects();
+
+    // Move X & resolve
+    player.x += player.vx * dt;
+    player.x = Math.max(0, Math.min(W - player.w, player.x));
+    for (const r of solids) {
+      if (overlap(player, r)) {
+        if (player.vx > 0) player.x = r.x - player.w;
+        else if (player.vx < 0) player.x = r.x + r.w;
+      }
+    }
+
+    // Move Y & resolve
+    player.y += player.vy * dt;
+    player.onGround = false;
+    for (const r of solids) {
+      if (overlap(player, r)) {
+        if (player.vy > 0) {
+          player.y = r.y - player.h;
+          player.vy = 0;
+          player.onGround = true;
+          if (r.isCornice && r.cornice.state === 'intact') {
+            r.cornice.state = 'cracking';
+            r.cornice.timer = 0.72;
+          }
+        } else if (player.vy < 0) {
+          player.y = r.y + r.h;
+          player.vy = 0;
+        }
+      }
+    }
+
+    // Update shearing snow cornices
+    for (const c of cornices) {
+      if (c.state === 'cracking') {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = 'falling';
+          c.fallY = c.y;
+          c.vy = 40;
+          c.respawn = 4.2;
+          spawnParticles(c.x + c.w / 2, c.y + c.h / 2, '#eaf6ff', 10);
+        }
+      } else if (c.state === 'falling') {
+        c.vy += 900 * dt;
+        c.fallY += c.vy * dt;
+        c.respawn -= dt;
+        if (c.respawn <= 0) {
+          c.state = 'intact';
+          c.timer = 0;
+          c.fallY = c.y;
+          c.vy = 0;
+        }
+      }
+    }
+
+    // Check crevasse fall
+    if (player.y > H + 40) {
+      endGame(false, 'You slipped into the glacial crevasse. Adjust the bimetallic heat to bridge the gap.');
+      return;
+    }
+
+    // Record player path for 3-second trailing echo hazard
+    pathHistory.push({ t: time, x: player.x, y: player.y });
+    const echoTime = time - ECHO_DELAY;
+    if (echoTime >= 0) {
+      echo.active = true;
+      while (pathHistory.length > 1 && pathHistory[1].t <= echoTime) {
+        pathHistory.shift();
+      }
+      echo.x = pathHistory[0].x;
+      echo.y = pathHistory[0].y;
+
+      // Shadow echo collision
+      if (overlap(player, echo)) {
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, '#ff5d73', 18);
+        endGame(false, 'Your 3-second shadow echo retraced your steps and caught you.');
+        return;
+      }
+    }
+
+    // Circuit latches check (auto-trip or press F when inside threshold)
+    const pressedInteract = keys.has('KeyF') || keys.has('Enter');
+    for (const l of latches) {
+      l.pulse += dt * 4;
+      if (l.tripped) continue;
+      const dist = Math.hypot(player.x + player.w / 2 - l.x, player.y + player.h / 2 - l.y);
+      const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
+      if (dist < 34 && (inTemp || (pressedInteract && inTemp))) {
+        l.tripped = true;
+        spawnParticles(l.x, l.y, '#5be49b', 18);
+      }
+    }
+
+    // Summit beacon win check
+    const allTripped = latches.every((l) => l.tripped);
+    if (allTripped && overlap(player, beacon)) {
+      spawnParticles(beacon.x + beacon.w / 2, beacon.y + beacon.h / 2, '#67dcff', 28);
+      endGame(true, `All 3 circuit latches tripped in ${time.toFixed(1)}s. Extraction complete.`);
+      return;
+    }
+
+    updateHud();
+  }
+
+  function drawBackground() {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#071426');
+    sky.addColorStop(0.55, '#0e2947');
+    sky.addColorStop(1, '#123654');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle aurora band
+    const aurora = ctx.createLinearGradient(0, 40, W, 160);
+    aurora.addColorStop(0, 'rgba(77, 208, 255, 0)');
+    aurora.addColorStop(0.35, 'rgba(77, 208, 255, 0.12)');
+    aurora.addColorStop(0.65, 'rgba(91, 228, 155, 0.1)');
+    aurora.addColorStop(1, 'rgba(77, 208, 255, 0)');
+    ctx.fillStyle = aurora;
+    ctx.fillRect(0, 30, W, 140);
+
+    // Distant alpine peaks
+    ctx.fillStyle = '#0a1f36';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, 290);
+    ctx.lineTo(130, 175);
+    ctx.lineTo(270, 285);
+    ctx.lineTo(420, 140);
+    ctx.lineTo(590, 270);
+    ctx.lineTo(740, 155);
+    ctx.lineTo(900, 250);
+    ctx.lineTo(W, 210);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Closer ice ridges
+    ctx.fillStyle = '#0d2b49';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, 350);
+    ctx.lineTo(180, 255);
+    ctx.lineTo(360, 340);
+    ctx.lineTo(520, 240);
+    ctx.lineTo(700, 330);
+    ctx.lineTo(860, 255);
+    ctx.lineTo(W, 315);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Falling snow
+    ctx.fillStyle = 'rgba(230, 247, 255, 0.65)';
+    for (const s of snowflakes) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlatforms() {
+    for (const p of staticPlatforms) {
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+      grad.addColorStop(0, '#a8e1ff');
+      grad.addColorStop(0.16, '#468bb8');
+      grad.addColorStop(1, '#103252');
+      ctx.fillStyle = grad;
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+
+      // Snow cap
+      ctx.fillStyle = '#eef8ff';
+      ctx.fillRect(p.x, p.y, p.w, 6);
+    }
+  }
+
+  function drawCornices() {
+    for (const c of cornices) {
+      if (c.state === 'falling' && c.fallY > H + 40) continue;
+      const shake = c.state === 'cracking' ? Math.sin(time * 55) * 2.5 : 0;
+      const y = c.state === 'falling' ? c.fallY : c.y;
+      const x = c.x + shake;
+
+      ctx.save();
+      ctx.fillStyle = c.state === 'cracking' ? '#ffd9c2' : '#d8f0ff';
+      ctx.fillRect(x, y, c.w, c.h);
+
+      // Icicle teeth
+      ctx.fillStyle = '#9cd2f5';
+      for (let ix = x + 6; ix < x + c.w - 6; ix += 14) {
+        ctx.beginPath();
+        ctx.moveTo(ix, y + c.h);
+        ctx.lineTo(ix + 5, y + c.h + 8);
+        ctx.lineTo(ix + 10, y + c.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawBridges() {
+    for (const b of bridges) {
+      const diff = Math.abs(temp - b.flatTemp);
+      const aligned = diff <= b.tolerance;
+      const midX = (b.x1 + b.x2) / 2;
+      const midY = b.y + b.sag;
+
+      // Top metal (brass / thermal amber)
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = aligned ? '#5be49b' : temp > b.flatTemp ? '#ff9c42' : '#52b8ff';
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y - 3);
+      ctx.quadraticCurveTo(midX, midY - 3, b.x2, b.y - 3);
+      ctx.stroke();
+
+      // Bottom metal (steel)
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#9cb6cc';
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y + 3);
+      ctx.quadraticCurveTo(midX, midY + 3, b.x2, b.y + 3);
+      ctx.stroke();
+
+      // Anchor rivets
+      ctx.fillStyle = '#e6f4ff';
+      ctx.beginPath();
+      ctx.arc(b.x1, b.y, 4.5, 0, Math.PI * 2);
+      ctx.arc(b.x2, b.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Target temp label
+      ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = aligned ? '#5be49b' : '#b7d7ee';
+      ctx.fillText(`${b.flatTemp}°C`, midX, b.y + 26);
+    }
+  }
+
+  function drawLatches() {
+    for (const l of latches) {
+      const inTemp = Math.abs(temp - l.targetTemp) <= l.tolerance;
+      ctx.save();
+      ctx.translate(l.x, l.y);
+
+      // Glow ring
+      if (!l.tripped && inTemp) {
+        ctx.strokeStyle = 'rgba(91, 228, 155, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 + Math.sin(l.pulse) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Latch body
+      ctx.fillStyle = l.tripped ? '#5be49b' : inTemp ? '#ffe066' : '#2c4c6b';
+      ctx.strokeStyle = '#eaf6ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Target temp tag
+      ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = l.tripped ? '#5be49b' : '#eaf6ff';
+      ctx.fillText(l.tripped ? 'TRIPPED' : `${l.targetTemp}°C`, 0, -19);
+      ctx.restore();
+    }
+  }
+
+  function drawBeacon() {
+    const unlocked = latches.every((l) => l.tripped);
+    ctx.save();
+    ctx.fillStyle = unlocked ? '#5be49b' : '#3a5570';
+    ctx.fillRect(beacon.x + 12, beacon.y + 8, 8, beacon.h - 8);
+    ctx.beginPath();
+    ctx.arc(beacon.x + 16, beacon.y + 8, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (unlocked) {
+      ctx.strokeStyle = 'rgba(91, 228, 155, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(beacon.x + 16, beacon.y + 8, 18 + Math.sin(time * 5) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = unlocked ? '#5be49b' : '#8fb3cf';
+    ctx.fillText(unlocked ? 'EXIT' : 'LOCKED', beacon.x + 16, beacon.y - 10);
+    ctx.restore();
+  }
+
+  function drawEcho() {
+    if (!echo.active) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 66, 98, 0.42)';
+    ctx.strokeStyle = '#ff5d73';
+    ctx.lineWidth = 2;
+    ctx.fillRect(echo.x, echo.y, echo.w, echo.h);
+    ctx.strokeRect(echo.x, echo.y, echo.w, echo.h);
+    ctx.font = 'bold 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff8fa0';
+    ctx.fillText('ECHO', echo.x + echo.w / 2, echo.y - 6);
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    ctx.save();
+    // Thermal backpack glow
+    ctx.fillStyle = temp > 72 ? '#ff9c42' : temp < 35 ? '#4dd0ff' : '#dceeff';
+    const packX = player.facing >= 0 ? player.x - 5 : player.x + player.w - 1;
+    ctx.fillRect(packX, player.y + 8, 6, 16);
+
+    // Body
+    ctx.fillStyle = '#f2fbff';
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    // Visor
+    ctx.fillStyle = '#0e2947';
+    const visorX = player.facing >= 0 ? player.x + 10 : player.x + 2;
+    ctx.fillRect(visorX, player.y + 6, 10, 7);
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw() {
+    drawBackground();
+    drawPlatforms();
+    drawCornices();
+    drawBridges();
+    drawLatches();
+    drawBeacon();
+    drawEcho();
+    drawPlayer();
+    drawParticles();
+  }
+
+  // Single requestAnimationFrame loop
+  function frame(now) {
+    if (!lastFrame) lastFrame = now;
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  updateHud();
+  requestAnimationFrame(frame);
+})();
