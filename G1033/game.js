@@ -320,11 +320,17 @@
     endTitle.textContent = hasNext ? 'Tutorial Cleared!' : won ? 'Summit Reached!' : 'Claimed by the Glacier';
     endMessage.textContent = reason;
     if (nextLevelBtn) nextLevelBtn.style.display = hasNext ? 'inline-flex' : 'none';
+    if (retryBtn) {
+      retryBtn.textContent = won && !hasNext ? 'Play Again' : 'Retry Stage';
+    }
     endOverlay.classList.add('visible');
   }
 
   startBtn.addEventListener('click', () => startGame(0));
-  retryBtn.addEventListener('click', () => startGame(currentLevelIdx));
+  retryBtn.addEventListener('click', () => {
+    const isFinalWin = state === 'won' && currentLevelIdx === LEVELS.length - 1;
+    startGame(isFinalWin ? 0 : currentLevelIdx);
+  });
   quickRetryBtn.addEventListener('click', () => startGame(currentLevelIdx));
   if (nextLevelBtn) {
     nextLevelBtn.addEventListener('click', () => startGame(currentLevelIdx + 1));
